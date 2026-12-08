@@ -6,6 +6,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
+## [0.4.0] - 2026-12-08
+
+### Changed
+
+- `cmake-build`: the compiler cache is ccache on the runner's disk instead of
+  sccache on the Actions cache. The cache directory is restored as one cache
+  entry when the job starts and saved as one entry when it ends, and only a push
+  to the default branch saves it (new inputs `CACHE`, `CACHE_SAVE`,
+  `CACHE_KEY_SUFFIX`, `CCACHE_VERSION`, `CCACHE_MAXSIZE`). sccache stored one
+  cache entry per compiled object: a few jobs of some hundred objects went past
+  the cache service's limits (200 uploads and 1500 downloads a minute per
+  repository), its start-up check then failed the whole build with "Server
+  startup failed: cache storage failed to read ... ServerBusy", and the entries
+  pull requests and merge groups wrote could not be restored by any other run.
+  Now a compile never talks to a cache service, and a failed ccache download,
+  restore or save is a warning: the build compiles without the cache, or from a
+  cold one. `SCCACHE_VERSION` and `SCCACHE_MULTIARCH` are accepted and ignored.
+  **Consumers:** the launcher only works with the Ninja and Makefile generators
+  (not Visual Studio, not Xcode), every configuration that should hit needs a
+  build on the default branch (a row in the `warm-caches` matrix), and no command
+  line may carry something that changes with every commit, such as a
+  `git describe` string in a `-D`.
+- `warm-caches.yml`: rows take `ndk` (an Android NDK version for
+  `nttld/setup-ndk`), so Android configurations can be warmed too. The calling
+  job should grant `actions: write`, which lets `cmake-build` delete the previous
+  generation of each cache entry.
+- `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`: the
+  sccache environment is gone; the `multiarch` matrix field of `build-test.yml`
+  is no longer read.
+- `setup-cpp-build-tools`: on macOS and for iOS, Homebrew no longer auto-updates
+  and installs only what the image lacks (the images ship Ninja); on `macos-26`
+  the step took three minutes. On Windows it installs Ninja and LLVM only when
+  they are missing (two minutes on `windows-11-arm`). New input `PLATFORM` for jobs without a matrix
+  (e.g. `PLATFORM: iOS`), which were set up by the runner OS.
+- `cmake-test-ios-simulator`: new `MODE: spawn`, which runs the executable inside
+  each test bundle with `simctl spawn` (no install, the exit status is the
+  test's) and `JOBS` bundles at once. The default stays `launch`. Either mode now
+  waits for the simulator with `simctl bootstatus` and uses the device of
+  `IOS_SIMULATOR_UDID` when it is set.
+
+### Added
+
+- `aggregate-result`: the step of a required "result" job. Strict by default
+  (every needed job must be `success`). With `TOLERATE_UNSTARTED_LABELS` (a regex
+  over runner labels, e.g. `macos`) a job that GitHub cancelled before it started
+  because no hosted runner picked it up ("The job was not acquired by Runner of
+  type hosted even after multiple attempts") no longer fails the result; it is
+  reported as a warning and in the run summary. A job that ran and failed, a job
+  cancelled while running, a cancelled run and a skipped needed job still fail,
+  and so does any doubt (an API error). For merge queues: a rerun cannot rescue a
+  merge group, because the required check has already reported. `build-test.yml`
+  takes it as the new input `tolerate_unstarted_labels`.
+- `android-ndk`: points `ANDROID_NDK_HOME` at the runner image's own NDK of the
+  wanted major version and downloads one (`nttld/setup-ndk`) only when the image
+  has none. `warm-caches.yml` uses it for rows with `ndk`.
+- `android-emulator-boot`: installs the emulator and a system image, creates an
+  AVD and starts it, all in the background. Called before the build,
+  `cmake-test-android` then waits for that emulator and runs the tests on it
+  instead of downloading and booting one itself; without it nothing changes.
+- `ios-simulator-boot`: picks a simulator and starts booting it in the
+  background. Called before the build, it moves the cold boot (two to five
+  minutes on a hosted runner, until now spent inside the first test bundle's
+  install) into the build time.
+
 ## [0.3.18] - 2026-11-25
 
 ### Added

@@ -1,5 +1,18 @@
 name: cmake-build
-description: "Configure and build a CMake project (supports presets and manual mode)"
+description: "Configure and build a CMake project (supports presets and manual mode) through a compiler cache"
+
+# The compiler cache is ccache on the runner's own disk. Its directory is restored as ONE
+# Actions cache entry at the start and saved as one entry at the end, and only a push to the
+# default branch saves (CACHE_SAVE: auto). Pull requests and merge groups can restore the
+# default branch's entries, and nothing they could write is readable by another run.
+#
+# Nothing of it can fail the build: a failed download of ccache, a failed restore and a
+# failed save are warnings, and the build then compiles without the cache or from a cold
+# one. Compiles never talk to a cache service.
+#
+# What makes it hit: the launcher needs the Ninja or a Makefile generator (the Visual Studio
+# and Xcode generators ignore CMAKE_<LANG>_COMPILER_LAUNCHER), and no command line may carry
+# something that changes with every commit (a `git describe` string in a -D).
 
 inputs:
   PRESET:
@@ -18,43 +31,77 @@ inputs:
   TARGETS:
     required: false
     description: "Space-separated list of targets to build (optional)"
+  CACHE:
+    required: false
+    default: "ccache"
+    description: "'ccache' (the default) compiles through ccache; 'none' compiles directly."
+  CACHE_SAVE:
+    required: false
+    default: "auto"
+    description: "'auto' (the default) saves the cache directory on a push to the default branch only; 'true' always saves; 'false' never does. Only entries written on the default branch can be restored by pull requests and merge groups."
+  CACHE_KEY_SUFFIX:
+    required: false
+    default: ""
+    description: "Appended to the cache key. Needed only when two jobs build the same preset on the same runner OS and architecture with different compilers or environments."
+  CCACHE_VERSION:
+    required: false
+    default: "4.14.3"
+    description: "ccache release to install (github.com/ccache/ccache). Pinned, so a new ccache does not change every consumer's CI the day it comes out. The checksums of the default version are in install-ccache.sh; another version is installed unverified."
+  CCACHE_MAXSIZE:
+    required: false
+    default: "500M"
+    description: "Upper bound of the cache directory (ccache max_size)."
   SCCACHE_MULTIARCH:
     required: false
     default: ""
-    description: "Non-empty enables SCCACHE_CACHE_MULTIARCH (caches multi -arch compiles, e.g. macOS universal; sccache flags it 'may be unsound' - adopt per leg on evidence)"
+    description: "Ignored. Kept so callers of the sccache-based versions keep working; ccache caches multi -arch compiles without a switch."
   SCCACHE_VERSION:
     required: false
-    default: "v0.19.0"
-    description: "sccache release to install. Pinned: sccache-action installs the newest release when no version is given, so a new sccache changed every consumer's CI the day it came out."
+    default: ""
+    description: "Ignored. Kept so callers of the sccache-based versions keep working."
 
 runs:
   using: "composite"
   steps:
-    # Without ACTIONS_CACHE_SERVICE_V2, sccache's GHA cache client falls back
-    # to the retired v1 cache API: every read 404s and every write fails with
-    # "Cannot write to read-only storage" — a permanent 0% hit rate. Exported
-    # (with the enable flag, so callers need no env block) before the sccache
-    # server starts.
-    - name: enable the sccache GHA cache
+    - name: install ccache
+      id: ccache
+      if: inputs.CACHE == 'ccache'
       shell: bash
+      env:
+        CCACHE_VERSION_INPUT: ${{ inputs.CCACHE_VERSION }}
+        CCACHE_MAXSIZE_INPUT: ${{ inputs.CCACHE_MAXSIZE }}
+        ACTION_PATH: ${{ github.action_path }}
+        KEY_PRESET: ${{ inputs.PRESET || inputs.BUILD_TYPE }}
+        KEY_ARGS: ${{ inputs.CMAKE_BUILD_ARGS }}
+        KEY_SUFFIX: ${{ inputs.CACHE_KEY_SUFFIX }}
+        KEY_OS: ${{ runner.os }}
+        KEY_ARCH: ${{ runner.arch }}
       run: |
-        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
-        echo "ACTIONS_CACHE_SERVICE_V2=on" >> "$GITHUB_ENV"
-        if [ -n "${{ inputs.SCCACHE_MULTIARCH }}" ]; then
-          echo "SCCACHE_CACHE_MULTIARCH=1" >> "$GITHUB_ENV"
+        # Never fatal: without ccache the build compiles directly.
+        if bash "$ACTION_PATH/install-ccache.sh"; then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::ccache could not be installed - this build compiles without a compiler cache."
+          echo "available=false" >> "$GITHUB_OUTPUT"
+          exit 0
         fi
+        # One cache entry per configuration: OS, architecture, preset and extra arguments.
+        ARGS_HASH=$(printf '%s' "$KEY_ARGS" | cksum | cut -d ' ' -f 1)
+        PREFIX="ccache-v1-${KEY_OS}-${KEY_ARCH}-${KEY_PRESET:-default}-${ARGS_HASH}${KEY_SUFFIX:+-$KEY_SUFFIX}"
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "cache key prefix: $PREFIX"
 
-    # Pinned to a release: without a version sccache-action installs the newest
-    # sccache. 0.20.0 retries a rate-limited cache request (up to 6 times, 8 s
-    # apart) and does so for the write check at server start too, which then
-    # outlasts the 10 s the server has to start: every compile of the job fails
-    # with "Timed out waiting for server startup". 0.19.0 opens the cache
-    # read-only for that build instead. The Actions cache takes 200 uploads a
-    # minute per repository, so a cold cache reaches that state easily.
-    - name: cache the build
-      uses: mozilla-actions/sccache-action@v0.0.8
+    # restore-keys picks the newest entry of the prefix. A miss or an error is a cold cache.
+    - name: restore the compiler cache
+      id: restore
+      if: steps.ccache.outputs.available == 'true'
+      continue-on-error: true
+      uses: actions/cache/restore@v4
       with:
-        version: ${{ inputs.SCCACHE_VERSION }}
+        path: ${{ runner.temp }}/ccache
+        key: ${{ steps.ccache.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ${{ steps.ccache.outputs.prefix }}-
 
     - name: print build configuration
       shell: bash
@@ -64,6 +111,11 @@ runs:
         echo "CMAKE_BUILD_PARALLEL_LEVEL=${{ inputs.CMAKE_BUILD_PARALLEL_LEVEL }}"
         echo "CMAKE_BUILD_ARGS=${{ inputs.CMAKE_BUILD_ARGS }}"
         echo "TARGETS=${{ inputs.TARGETS }}"
+        echo "compiler cache: ${{ steps.ccache.outputs.available == 'true' && 'ccache' || 'none' }}"
+        if [ "${{ steps.ccache.outputs.available }}" = "true" ]; then
+          ccache --zero-stats > /dev/null || true
+          date +%s > "$RUNNER_TEMP/ccache-build-start"
+        fi
 
     # Configure output is kept in configure.log (the pipe is safe: composite
     # bash steps run with -o pipefail) so calling workflows can assert on it —
@@ -71,23 +123,24 @@ runs:
     - name: cmake configure
       shell: bash
       run: |
+        LAUNCHER=""
+        if [ "${{ steps.ccache.outputs.available }}" = "true" ]; then
+          # OBJC/OBJCXX are read only by projects that enable those languages.
+          LAUNCHER="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache"
+        fi
         if [ -n "${{ inputs.PRESET }}" ]; then
           # Preset mode
-          cmake --preset ${{ inputs.PRESET }} \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
+          cmake --preset ${{ inputs.PRESET }} $LAUNCHER ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
         else
           # Manual mode with platform branching
-          if [[ "${{ matrix.name }}" == Linux-x86_64* ]]; then
-            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
-          elif [[ "${{ matrix.name }}" == macOS-x86_64* ]]; then
-            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_OSX_ARCHITECTURES=x86_64 ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
+          if [[ "${{ matrix.name }}" == macOS-x86_64* ]]; then
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} $LAUNCHER -DCMAKE_OSX_ARCHITECTURES=x86_64 ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
           elif [[ "${{ matrix.name }}" == macOS-arm64* ]]; then
-            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_OSX_ARCHITECTURES=arm64 ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} $LAUNCHER -DCMAKE_OSX_ARCHITECTURES=arm64 ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
           elif [[ "${{ matrix.name }}" == Windows-x86_64* ]]; then
-            cmake -B build -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
+            cmake -B build -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} $LAUNCHER ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
           else
-            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ inputs.BUILD_TYPE }} $LAUNCHER ${{ inputs.CMAKE_BUILD_ARGS }} 2>&1 | tee configure.log
           fi
         fi
 
@@ -132,23 +185,65 @@ runs:
           fi
         fi
 
-    # One glanceable line per job: cache regressions (like the silent v1-protocol
-    # failure) surface in the run summary instead of requiring log archaeology.
-    - name: report the sccache hit rate
-      if: always()
+    # One glanceable line per job: a cache that stopped hitting shows in the run summary
+    # instead of requiring log archaeology.
+    - name: report the cache hit rate
+      if: always() && steps.ccache.outputs.available == 'true'
+      shell: bash
+      env:
+        RESTORED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+      run: |
+        ccache --print-stats 2>/dev/null | python3 -c "
+        import os, sys
+        stats = dict(line.split('\t') for line in sys.stdin.read().splitlines() if '\t' in line)
+        hits = int(stats.get('direct_cache_hit', 0)) + int(stats.get('preprocessed_cache_hit', 0))
+        misses = int(stats.get('cache_miss', 0))
+        total = hits + misses
+        pct = (100 * hits // total) if total else 0
+        restored = os.environ.get('RESTORED_KEY') or 'nothing (cold)'
+        print(f'ccache: {pct}% hits ({hits}/{total} cacheable compiles), restored {restored}')
+        " | tee -a "$GITHUB_STEP_SUMMARY" || echo "ccache: no stats"
+
+    # Only what this build used is saved, so the entry does not grow with every generation.
+    - name: trim the cache to this build
+      id: trim
+      if: >-
+        success() && steps.ccache.outputs.available == 'true' &&
+        (inputs.CACHE_SAVE == 'true' ||
+         (inputs.CACHE_SAVE == 'auto' && github.event_name == 'push' &&
+          github.ref_name == github.event.repository.default_branch))
       shell: bash
       run: |
-        command -v sccache >/dev/null || exit 0
-        sccache --show-stats --stats-format=json 2>/dev/null | python3 -c "
-        import json, sys
-        try:
-            st = json.load(sys.stdin)['stats']
-            hits = sum(st['cache_hits']['counts'].values())
-            misses = sum(st['cache_misses']['counts'].values())
-            req = st['compile_requests']
-            total = hits + misses
-            pct = (100 * hits // total) if total else 0
-            print(f'sccache: {pct}% hits ({hits}/{total} cacheable, {req} compile requests)')
-        except Exception as e:
-            print(f'sccache: no stats ({e})')
-        " | tee -a "$GITHUB_STEP_SUMMARY"
+        START=$(cat "$RUNNER_TEMP/ccache-build-start" 2>/dev/null || date +%s)
+        AGE=$(( $(date +%s) - START + 60 ))
+        ccache --evict-older-than "${AGE}s" > /dev/null || true
+        ccache --show-stats | grep -i "cache size" || true
+        echo "save=true" >> "$GITHUB_OUTPUT"
+
+    - name: save the compiler cache
+      if: steps.trim.outputs.save == 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ${{ steps.ccache.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # Entries are immutable, so every save is a new one. Delete the older ones of this
+    # configuration, or they push other entries out of the repository's quota. Needs
+    # `actions: write` on the calling job; without it this is a warning and the cache
+    # service evicts by age.
+    - name: drop older generations of this cache
+      if: steps.trim.outputs.save == 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PREFIX: ${{ steps.ccache.outputs.prefix }}
+        KEEP: ${{ steps.ccache.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        gh api "repos/${GITHUB_REPOSITORY}/actions/caches?key=${PREFIX}-&ref=${GITHUB_REF}&per_page=100" \
+          --jq '.actions_caches[] | [.id, .key] | @tsv' |
+        while IFS=$'\t' read -r id key; do
+          [ "$key" = "$KEEP" ] && continue
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${id}" > /dev/null && echo "deleted $key"
+        done

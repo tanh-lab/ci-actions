@@ -42,10 +42,6 @@ on:
         type: string
         default: "ubuntu-24.04"
 
-env:
-  SCCACHE_GHA_ENABLED: "true"
-  # Without this, sccache speaks the retired v1 cache API and every write fails.
-  ACTIONS_CACHE_SERVICE_V2: "on"
 
 jobs:
   coverage:
@@ -73,7 +69,7 @@ jobs:
           key: ${{ inputs.models_cache_prefix }}-${{ hashFiles(inputs.models_hash_glob) }}
           enableCrossOsArchive: true
       - name: setup build tools
-        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.3.12
+        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.4.0
       # llvm-profdata/llvm-cov MUST match the clang that built the binaries —
       # a newer clang's .profraw format is unreadable by older tools (the
       # distro default llvm rejects clang 20's version-10 profiles).
@@ -83,7 +79,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y "llvm-${VER}"
           echo "LLVM_VER=${VER}" >> "$GITHUB_ENV"
       - name: build
-        uses: tanh-lab/ci-actions/cmake-build@v0.3.17
+        uses: tanh-lab/ci-actions/cmake-build@v0.4.0
         with:
           PRESET: ${{ inputs.preset }}
           CMAKE_BUILD_ARGS: ${{ inputs.build_args }}

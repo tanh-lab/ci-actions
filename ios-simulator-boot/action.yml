@@ -1,0 +1,42 @@
+name: ios-simulator-boot
+description: "Pick an iOS Simulator device and start booting it in the background, so the boot runs during the build"
+
+# A cold simulator boot takes minutes on a hosted runner. Called before the build, this
+# starts it and returns at once; cmake-test-ios-simulator later waits for the same device
+# (it reads IOS_SIMULATOR_UDID), which by then has usually finished booting.
+
+inputs:
+  DEVICE_FAMILY:
+    required: false
+    default: "iPhone"
+    description: "Device name to look for among the available simulators (the first match is used)."
+
+outputs:
+  udid:
+    description: "UDID of the device being booted"
+    value: ${{ steps.boot.outputs.udid }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: start booting the simulator
+      id: boot
+      shell: bash
+      env:
+        DEVICE_FAMILY: ${{ inputs.DEVICE_FAMILY }}
+      run: |
+        set -euo pipefail
+        SIMULATOR_INFO=$(xcrun simctl list devices available | grep -m 1 "${DEVICE_FAMILY}" || true)
+        if [ -z "$SIMULATOR_INFO" ]; then
+          echo "::error::No ${DEVICE_FAMILY} simulator is available on this runner"
+          xcrun simctl list devices available || true
+          exit 1
+        fi
+        UDID=$(echo "$SIMULATOR_INFO" | grep -E -o '[A-F0-9-]{36}' | head -n 1)
+        echo "simulator: $SIMULATOR_INFO"
+        echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+        echo "IOS_SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
+        # bootstatus -b boots the device if needed and returns when it is ready. Detached,
+        # so the step returns now; its output is in the log file for a later step to show.
+        nohup xcrun simctl bootstatus "$UDID" -b > "$RUNNER_TEMP/ios-simulator-boot.log" 2>&1 &
+        echo "booting in the background (log: $RUNNER_TEMP/ios-simulator-boot.log)"

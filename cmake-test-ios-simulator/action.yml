@@ -1,5 +1,13 @@
 name: cmake-test-ios-simulator
-description: "Run test binaries on the iOS Simulator (one launch per binary, not per test)"
+description: "Run test binaries on the iOS Simulator (one process per binary, not per test)"
+
+# MODE launch (the default) installs each .app and launches it, one after the other.
+# MODE spawn runs the executable inside each .app with `simctl spawn`: no install, the exit
+# status is the test's, and JOBS bundles run at once. See run-tests.sh for when a test
+# still needs the launch mode.
+#
+# A cold simulator boot takes minutes. Call ios-simulator-boot before the build, so the
+# boot runs during it; this action then waits for that device (IOS_SIMULATOR_UDID).
 
 inputs:
   PRESET:
@@ -8,13 +16,26 @@ inputs:
   TEST_BINARIES:
     required: false
     default: ""
-    description: "Space-separated list of test binary names (e.g. 'test_core test_state'). If empty, auto-discovers all .app bundles in the build directory."
+    description: "Space-separated list of test binary names (e.g. 'test_core test_state'). If empty, auto-discovers all test_*.app bundles in the build directory."
+  MODE:
+    required: false
+    default: "launch"
+    description: "'launch' (the default): simctl install + launch per bundle, serial. 'spawn': simctl spawn of the bundle's executable, JOBS at once."
+  JOBS:
+    required: false
+    default: "auto"
+    description: "Spawn mode: bundles run at once. 'auto' (the default) is the runner's core count. Lower it when timing-sensitive tests need a quiet machine."
 
 runs:
   using: "composite"
   steps:
     - name: Run tests on iOS Simulator
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        IOS_TEST_MODE: ${{ inputs.MODE }}
+        IOS_TEST_JOBS: ${{ inputs.JOBS }}
+        IOS_TEST_BINARIES: ${{ inputs.TEST_BINARIES }}
       run: |
         set -euo pipefail
 
@@ -51,60 +72,10 @@ runs:
         fi
         echo "Build directory: $BUILD_DIR"
 
-        # Collect test .app bundles
-        BINARIES="${{ inputs.TEST_BINARIES }}"
-        if [ -z "$BINARIES" ]; then
-          # Auto-discover: find all .app bundles that start with test_
-          APPS=$(find "$BUILD_DIR" -name "test_*.app" -type d 2>/dev/null | sort)
-        else
-          APPS=""
-          for bin in $BINARIES; do
-            APP=$(find "$BUILD_DIR" -name "${bin}.app" -type d | head -1)
-            if [ -z "$APP" ]; then
-              echo "ERROR: ${bin}.app not found in $BUILD_DIR"
-              exit 1
-            fi
-            APPS="$APPS $APP"
-          done
+        if [ -f "$RUNNER_TEMP/ios-simulator-boot.log" ]; then
+          echo "::group::simulator boot (started by ios-simulator-boot)"
+          cat "$RUNNER_TEMP/ios-simulator-boot.log" || true
+          echo "::endgroup::"
         fi
 
-        if [ -z "$APPS" ]; then
-          echo "ERROR: No test .app bundles found in $BUILD_DIR"
-          exit 1
-        fi
-
-        # Boot simulator
-        DEVICE_FAMILY="${IOS_TEST_DEVICE_FAMILY:-iPhone}"
-        SIMULATOR_INFO=$(xcrun simctl list devices available | grep -m 1 "${DEVICE_FAMILY}" | head -n 1)
-        if [ -z "$SIMULATOR_INFO" ]; then
-          echo "ERROR: No ${DEVICE_FAMILY} simulators found"
-          exit 1
-        fi
-        SIMULATOR_UDID=$(echo "$SIMULATOR_INFO" | grep -E -o '([A-F0-9-]{36})')
-        echo "Booting simulator: $SIMULATOR_UDID"
-        xcrun simctl boot "$SIMULATOR_UDID" 2>/dev/null || true
-
-        # Run each test binary
-        FAILED=0
-        for APP_PATH in $APPS; do
-          APP_NAME=$(basename "$APP_PATH" .app)
-          echo ""
-          echo "=== $APP_NAME ==="
-
-          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "${APP_PATH}/Info.plist" 2>/dev/null || echo "com.tanh.${APP_NAME}")
-
-          xcrun simctl terminate "$SIMULATOR_UDID" "$BUNDLE_ID" 2>/dev/null || true
-          xcrun simctl install "$SIMULATOR_UDID" "$APP_PATH"
-          xcrun simctl launch --console-pty "$SIMULATOR_UDID" "$BUNDLE_ID" 2>&1 | tee "/tmp/${APP_NAME}.txt" || true
-
-          if ! grep -q "\[  PASSED  \]" "/tmp/${APP_NAME}.txt"; then
-            echo "FAILED: $APP_NAME"
-            FAILED=1
-          fi
-        done
-
-        if [ "$FAILED" -ne 0 ]; then
-          echo ""
-          echo "Some tests failed!"
-          exit 1
-        fi
+        bash "$ACTION_PATH/run-tests.sh" "$BUILD_DIR"

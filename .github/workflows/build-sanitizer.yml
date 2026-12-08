@@ -60,10 +60,6 @@ on:
         type: string
         default: ""
 
-env:
-  SCCACHE_GHA_ENABLED: "true"
-  # Without this, sccache speaks the retired v1 cache API and every write fails.
-  ACTIONS_CACHE_SERVICE_V2: "on"
 
 jobs:
   plan:
@@ -115,7 +111,7 @@ jobs:
         with:
           CLANG_VERSION: ${{ inputs.clang_version }}
       - name: build
-        uses: tanh-lab/ci-actions/cmake-build@v0.3.17
+        uses: tanh-lab/ci-actions/cmake-build@feat/ccache-and-ios-spawn
         with:
           PRESET: ${{ matrix.preset }}
       - name: test

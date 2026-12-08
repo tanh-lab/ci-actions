@@ -7,7 +7,7 @@ Shared GitHub Actions for tanh-lab C++ CMake projects.
 | Action | Description |
 | --- | --- |
 | `setup-cpp-build-tools` | Install platform-specific C++ build tools (clang, ninja, etc.) |
-| `cmake-build` | Configure and build a CMake project (supports presets and manual mode) |
+| `cmake-build` | Configure and build a CMake project (supports presets and manual mode) through ccache; the cache directory is one Actions cache entry, saved only from the default branch |
 | `cmake-test` | Run CTest (supports presets and manual mode) |
 | `clang-format-check` | Check C++ source formatting with clang-format (fails on violations) |
 | `clang-tidy-check` | Run clang-tidy on C++ sources (fails on any warning) |

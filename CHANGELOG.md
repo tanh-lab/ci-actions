@@ -43,6 +43,16 @@ change here updates the consumers in the same motion.
 
 ### Added
 
+- `aggregate-result`: the step of a required "result" job. Strict by default
+  (every needed job must be `success`). With `TOLERATE_UNSTARTED_LABELS` (a regex
+  over runner labels, e.g. `macos`) a job that GitHub cancelled before it started
+  because no hosted runner picked it up ("The job was not acquired by Runner of
+  type hosted even after multiple attempts") no longer fails the result; it is
+  reported as a warning and in the run summary. A job that ran and failed, a job
+  cancelled while running, a cancelled run and a skipped needed job still fail,
+  and so does any doubt (an API error). For merge queues: a rerun cannot rescue a
+  merge group, because the required check has already reported. `build-test.yml`
+  takes it as the new input `tolerate_unstarted_labels`.
 - `ios-simulator-boot`: picks a simulator and starts booting it in the
   background. Called before the build, it moves the cold boot (two to five
   minutes on a hosted runner, until now spent inside the first test bundle's

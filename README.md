@@ -11,6 +11,8 @@ Shared GitHub Actions for tanh-lab C++ CMake projects.
 | `cmake-test` | Run CTest (supports presets and manual mode) |
 | `clang-format-check` | Check C++ source formatting with clang-format (fails on violations) |
 | `clang-tidy-check` | Run clang-tidy on C++ sources (fails on any warning) |
+| `aggregate-result` | The step of a required "result" job: every needed job must succeed; optionally tolerates jobs that never got a hosted runner |
+| `ios-simulator-boot` | Start booting an iOS Simulator device in the background, before the build |
 | `changed-files` | List the files a pull request changes, from git alone (no token), and say whether a check should sweep everything instead |
 
 ## Usage

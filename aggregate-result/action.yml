@@ -1,0 +1,63 @@
+name: aggregate-result
+description: "The step of a required 'result' job: pass when every needed job succeeded, optionally tolerating jobs that never got a hosted runner"
+
+# For the job a ruleset requires (`needs: [...]`, `if: always()`):
+#
+#   result:
+#     name: build_test result
+#     needs: [build_test]
+#     if: always()
+#     runs-on: ubuntu-latest
+#     permissions:
+#       actions: read
+#       checks: read
+#     steps:
+#       - uses: tanh-lab/ci-actions/aggregate-result@<tag>
+#         with:
+#           NEEDS: ${{ toJSON(needs) }}
+#           TOLERATE_UNSTARTED_LABELS: macos
+#
+# Without TOLERATE_UNSTARTED_LABELS it is strict: every needed job must be `success`.
+# With it, a job on a matching runner label that GitHub cancelled before it started,
+# because no hosted runner picked it up ("The job was not acquired by Runner of type
+# hosted even after multiple attempts"), does not fail the result; it is reported as a
+# warning and in the run summary. Everything else still fails: a job that ran and failed,
+# a job cancelled while running, a cancelled run (newer push, removal from the merge
+# queue), a skipped needed job. See aggregate.py for the exact test.
+#
+# What is given up: that job's coverage for this one run. Use it for jobs that also run
+# elsewhere (on the pull request, in most other merge groups).
+
+inputs:
+  NEEDS:
+    required: true
+    description: "The needs context: ${{ toJSON(needs) }}"
+  TOLERATE_UNSTARTED_LABELS:
+    required: false
+    default: ""
+    description: "Regex over a job's runner labels (e.g. 'macos'). A job with a matching label that never got a hosted runner does not fail the result. Empty (the default): strict."
+  IGNORE_JOBS:
+    required: false
+    default: ""
+    description: "Regex over job names to leave out when the jobs of the run are looked at. Rarely needed."
+
+runs:
+  using: "composite"
+  steps:
+    # cancelled() is only allowed in `if`, so a step records it.
+    - name: note a cancelled run
+      id: cancelled
+      if: cancelled()
+      shell: bash
+      run: echo "value=true" >> "$GITHUB_OUTPUT"
+    - name: aggregate
+      if: always()
+      shell: bash
+      env:
+        NEEDS: ${{ inputs.NEEDS }}
+        TOLERATE_UNSTARTED_LABELS: ${{ inputs.TOLERATE_UNSTARTED_LABELS }}
+        IGNORE_JOBS: ${{ inputs.IGNORE_JOBS }}
+        RUN_CANCELLED: ${{ steps.cancelled.outputs.value == 'true' }}
+        GH_TOKEN: ${{ github.token }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: python3 "$ACTION_PATH/aggregate.py"

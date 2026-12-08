@@ -41,6 +41,10 @@ on:
         description: "Newline-separated cache paths matching the key"
         type: string
         default: ""
+      tolerate_unstarted_labels:
+        description: "Regex over runner labels (e.g. 'macos'): a leg on a matching runner that never got a hosted runner does not fail the result (see the aggregate-result action). Empty: every leg must succeed."
+        type: string
+        default: ""
 
 jobs:
   plan:
@@ -139,6 +143,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: aggregate
-        run: |
-          echo "matrix result: ${{ needs.build_test.result }}"
-          [ "${{ needs.build_test.result }}" = "success" ] || exit 1
+        uses: tanh-lab/ci-actions/aggregate-result@feat/ccache-and-ios-spawn
+        with:
+          NEEDS: ${{ toJSON(needs) }}
+          TOLERATE_UNSTARTED_LABELS: ${{ inputs.tolerate_unstarted_labels }}

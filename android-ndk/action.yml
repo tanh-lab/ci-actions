@@ -1,0 +1,47 @@
+name: android-ndk
+description: "Point ANDROID_NDK_HOME at the runner's own Android NDK of the wanted major version, and download one only when the image has none"
+
+# The Ubuntu runner images ship several NDKs under $ANDROID_HOME/ndk. Using the
+# image's saves the download (0.7 GB, about half a minute) in every job. Every
+# job of one configuration must use the same NDK, or its compiler cache never
+# hits: use this action in the test job and in the cache-warming job alike.
+
+inputs:
+  VERSION:
+    required: true
+    description: "NDK release to fall back to, e.g. 'r27b'. Its major version (27) selects among the image's NDKs: the newest 27.x there is used when one exists."
+
+outputs:
+  path:
+    description: "The NDK directory (also exported as ANDROID_NDK_HOME and ANDROID_NDK_ROOT)"
+    value: ${{ steps.find.outputs.path || steps.download.outputs.ndk-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: look for the NDK on the runner
+      id: find
+      shell: bash
+      env:
+        VERSION: ${{ inputs.VERSION }}
+      run: |
+        MAJOR=$(printf '%s' "$VERSION" | sed -E 's/^r?([0-9]+).*/\1/')
+        SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        NDK=""
+        if [ -n "$SDK" ] && [ -d "$SDK/ndk" ]; then
+          NDK=$(ls -d "$SDK/ndk/${MAJOR}".* 2> /dev/null | sort -V | tail -n 1 || true)
+        fi
+        if [ -n "$NDK" ] && [ -f "$NDK/build/cmake/android.toolchain.cmake" ]; then
+          echo "using the runner's NDK: $NDK"
+          echo "path=$NDK" >> "$GITHUB_OUTPUT"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+        else
+          echo "no NDK ${MAJOR}.x on this runner - downloading $VERSION"
+        fi
+    - name: download the NDK
+      id: download
+      if: steps.find.outputs.path == ''
+      uses: nttld/setup-ndk@v1
+      with:
+        ndk-version: ${{ inputs.VERSION }}

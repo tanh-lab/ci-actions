@@ -57,6 +57,13 @@ change here updates the consumers in the same motion.
   and so does any doubt (an API error). For merge queues: a rerun cannot rescue a
   merge group, because the required check has already reported. `build-test.yml`
   takes it as the new input `tolerate_unstarted_labels`.
+- `android-ndk`: points `ANDROID_NDK_HOME` at the runner image's own NDK of the
+  wanted major version and downloads one (`nttld/setup-ndk`) only when the image
+  has none. `warm-caches.yml` uses it for rows with `ndk`.
+- `android-emulator-boot`: installs the emulator and a system image, creates an
+  AVD and starts it, all in the background. Called before the build,
+  `cmake-test-android` then waits for that emulator and runs the tests on it
+  instead of downloading and booting one itself; without it nothing changes.
 - `ios-simulator-boot`: picks a simulator and starts booting it in the
   background. Called before the build, it moves the cold boot (two to five
   minutes on a hosted runner, until now spent inside the first test bundle's

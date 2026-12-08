@@ -1,0 +1,44 @@
+name: android-emulator-boot
+description: "Install an Android emulator image and start booting it in the background, so download and boot run during the build"
+
+# Called before the build. It returns at once; cmake-test-android later finds the
+# running emulator (TANH_ANDROID_EMULATOR=started), waits until it has booted and
+# runs the tests on it, instead of downloading and booting one itself.
+# Linux runners only (KVM).
+
+inputs:
+  API_LEVEL:
+    required: false
+    default: "24"
+    description: "Android API level of the system image"
+  ARCH:
+    required: false
+    default: "x86_64"
+    description: "Emulator architecture"
+  TARGET:
+    required: false
+    default: "default"
+    description: "System-image target (default, google_apis, aosp_atd, ...)"
+
+runs:
+  using: "composite"
+  steps:
+    - name: enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: start installing and booting the emulator
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        EMU_API_LEVEL: ${{ inputs.API_LEVEL }}
+        EMU_ARCH: ${{ inputs.ARCH }}
+        EMU_TARGET: ${{ inputs.TARGET }}
+      run: |
+        LOG="$RUNNER_TEMP/android-emulator-boot.log"
+        nohup bash "$ACTION_PATH/boot.sh" > "$LOG" 2>&1 &
+        echo "TANH_ANDROID_EMULATOR=started" >> "$GITHUB_ENV"
+        echo "TANH_ANDROID_EMULATOR_LOG=$LOG" >> "$GITHUB_ENV"
+        echo "installing and booting in the background (log: $LOG)"

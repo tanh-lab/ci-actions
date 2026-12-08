@@ -15,7 +15,9 @@ name: warm-caches
 # warm_matrix rows: { name, os, preset, args?, vcvars?, ndk? }
 #   name    -> also selects the tool setup (setup-cpp-build-tools goes by the
 #              Linux/macOS/Windows/iOS/Android prefix, else by the runner OS)
-#   ndk     -> Android NDK version for nttld/setup-ndk (e.g. "r27b")
+#   ndk     -> Android NDK for the android-ndk action (e.g. "r27b": the runner's
+#              own 27.x when it has one, else that download). The job that later
+#              restores this cache must set its NDK up the same way.
 #
 # The calling job needs `permissions: { contents: read, actions: write }` for
 # cmake-build to delete the previous generation of each entry; without it the old
@@ -93,9 +95,9 @@ jobs:
           arch: ${{ matrix.vcvars }}
       - name: Android NDK
         if: matrix.ndk
-        uses: nttld/setup-ndk@v1
+        uses: tanh-lab/ci-actions/android-ndk@feat/ccache-and-ios-spawn
         with:
-          ndk-version: ${{ matrix.ndk }}
+          VERSION: ${{ matrix.ndk }}
       - name: build
         uses: tanh-lab/ci-actions/cmake-build@feat/ccache-and-ios-spawn
         with:

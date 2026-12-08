@@ -35,6 +35,10 @@ change here updates the consumers in the same motion.
 - `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`: the
   sccache environment is gone; the `multiarch` matrix field of `build-test.yml`
   is no longer read.
+- `setup-cpp-build-tools`: on macOS and for iOS, Homebrew no longer auto-updates
+  and installs only what the image lacks (the images ship Ninja); on `macos-26`
+  the step took three minutes. New input `PLATFORM` for jobs without a matrix
+  (e.g. `PLATFORM: iOS`), which were set up by the runner OS.
 - `cmake-test-ios-simulator`: new `MODE: spawn`, which runs the executable inside
   each test bundle with `simctl spawn` (no install, the exit status is the
   test's) and `JOBS` bundles at once. The default stays `launch`. Either mode now

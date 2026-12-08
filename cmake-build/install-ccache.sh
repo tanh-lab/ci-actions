@@ -44,10 +44,12 @@ curl -fsSL --retry 3 --retry-delay 2 --max-time 120 -o "$WORK/$ASSET" "$URL"
 
 EXPECTED=$(checksum_for "$ASSET")
 if [ -n "$EXPECTED" ]; then
+    # From stdin: given a path with backslashes (Windows), sha256sum escapes it and puts
+    # a backslash in front of the hash.
     if command -v sha256sum > /dev/null; then
-        ACTUAL=$(sha256sum "$WORK/$ASSET" | cut -d ' ' -f 1)
+        ACTUAL=$(sha256sum < "$WORK/$ASSET" | cut -d ' ' -f 1)
     else
-        ACTUAL=$(shasum -a 256 "$WORK/$ASSET" | cut -d ' ' -f 1)
+        ACTUAL=$(shasum -a 256 < "$WORK/$ASSET" | cut -d ' ' -f 1)
     fi
     if [ "$ACTUAL" != "$EXPECTED" ]; then
         echo "checksum mismatch for $ASSET: expected $EXPECTED, got $ACTUAL"

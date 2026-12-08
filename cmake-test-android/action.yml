@@ -137,6 +137,12 @@ runs:
         }
         START=$(date +%s)
         until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = "1" ]; do
+          # The install or the emulator ended: no point in waiting for a boot.
+          if ! kill -0 "$TANH_ANDROID_EMULATOR_PID" 2> /dev/null; then
+            show_log
+            echo "::error::the Android emulator started by android-emulator-boot is not running"
+            exit 1
+          fi
           if [ $(($(date +%s) - START)) -gt 600 ]; then
             show_log
             echo "::error::the Android emulator did not boot within 10 minutes"

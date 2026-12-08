@@ -39,6 +39,8 @@ runs:
       run: |
         LOG="$RUNNER_TEMP/android-emulator-boot.log"
         nohup bash "$ACTION_PATH/boot.sh" > "$LOG" 2>&1 &
+        # boot.sh ends in `exec emulator`, so this stays the emulator's process id.
+        echo "TANH_ANDROID_EMULATOR_PID=$!" >> "$GITHUB_ENV"
         echo "TANH_ANDROID_EMULATOR=started" >> "$GITHUB_ENV"
         echo "TANH_ANDROID_EMULATOR_LOG=$LOG" >> "$GITHUB_ENV"
         echo "installing and booting in the background (log: $LOG)"

@@ -11,7 +11,8 @@ Such a job is recognised by all of:
   - the run itself was not cancelled (a newer push, a removal from the merge queue).
 
 Every other job of the run attempt must have succeeded or been skipped. An error while
-asking the API is a failure: nothing is tolerated on a guess.
+asking the API is a failure: nothing is tolerated on a guess. A transient one (a 5xx, a
+429, no HTTP response at all) is retried first, a few times with a growing pause.
 
 Environment: NEEDS (toJSON(needs)), TOLERATE_UNSTARTED_LABELS (regex, empty = strict),
 IGNORE_JOBS (regex of job names left out), RUN_CANCELLED ("true"/"false"),
@@ -23,15 +24,38 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 NOT_ACQUIRED = re.compile(r"not acquired by Runner", re.IGNORECASE)
 
 
-def api(path):
-    out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise RuntimeError(f"gh api {path}: {out.stderr.strip()}")
-    return out.stdout
+HTTP_STATUS = re.compile(r"HTTP (\d{3})")
+# Pauses before each retry of a transient API error (seconds): five tries in ~30 s.
+RETRY_PAUSES = (2, 4, 8, 16)
+
+
+def transient(stderr):
+    """A 5xx, a 429, or no HTTP status at all (a dropped connection, a timeout)."""
+    match = HTTP_STATUS.search(stderr)
+    if not match:
+        return True
+    status = int(match.group(1))
+    return status >= 500 or status == 429
+
+
+def api(path, pauses=RETRY_PAUSES, sleep=time.sleep):
+    """`gh api --paginate path`'s output. Retries a transient error (see transient());
+    any other error, or a transient one that outlasts the retries, raises."""
+    for pause in (*pauses, None):
+        out = subprocess.run(["gh", "api", "--paginate", path], capture_output=True, text=True)
+        if out.returncode == 0:
+            return out.stdout
+        error = out.stderr.strip()
+        if pause is None or not transient(error):
+            raise RuntimeError(f"gh api {path}: {error}")
+        print(f"::notice::gh api {path} failed ({error}), retrying in {pause} s")
+        sleep(pause)
+    raise AssertionError("unreachable")
 
 
 def fail(message):

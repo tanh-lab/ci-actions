@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
+## [Unreleased]
+
+### Fixed
+
+- `aggregate-result`: a transient error from the GitHub API (a 5xx, a 429, a
+  dropped connection) is retried up to four times (2, 4, 8, 16 s) before the
+  result fails closed. A single `HTTP 502` while listing the run's jobs failed
+  tanh-lib's `build_test result` in the merge queue although the only job that
+  had not succeeded was a macOS leg that never got a runner, which
+  `TOLERATE_UNSTARTED_LABELS` tolerates. Other errors (a 403, a 404) still fail
+  at once.
+
 ## [0.4.1] - 2026-12-08
 
 ### Added

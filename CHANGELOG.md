@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
+## [0.4.1] - 2026-12-08
+
+### Added
+
+- `cmake-test-ios-simulator`: `LAUNCH_BINARIES`, the bundles that run in launch
+  mode although `MODE` is `spawn`: alone and one after the other, once the
+  spawned bundles are done. Two kinds of tests need it. Tests that open audio
+  devices: spawned, a second process that talks to the simulator's audio server
+  is aborted by AudioToolbox on an RPC timeout (`AURemoteIO`,
+  `_ReportRPCTimeout`), which a launched app is not. And timing tests, which are
+  late while two other bundles load a three-core runner.
+
 ## [0.4.0] - 2026-12-08
 
 ### Changed

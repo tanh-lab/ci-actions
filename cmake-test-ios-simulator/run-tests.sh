@@ -7,6 +7,8 @@
 #   IOS_TEST_MODE        launch (default) | spawn
 #   IOS_TEST_JOBS        spawn mode: bundles run at once; auto (default) = the host's cores
 #   IOS_TEST_BINARIES    space-separated bundle names without .app; empty = every test_*.app
+#   IOS_TEST_LAUNCH_BINARIES  spawn mode: bundle names that run in launch mode all the same,
+#                        alone and one after the other, once the spawned ones are done
 #   IOS_SIMULATOR_UDID   device to use (ios-simulator-boot sets it); empty = first match of
 #   IOS_TEST_DEVICE_FAMILY (default iPhone)
 #
@@ -15,8 +17,11 @@
 #         status of `simctl launch` is not the app's.
 # spawn:  run the executable inside the bundle with `simctl spawn`: no install, the exit
 #         status is the test's, and several bundles run at once. The process is not a
-#         launched app; a test that needs to be one (a foreground UI, entitlements) keeps
-#         the launch mode.
+#         launched app, and it shares the machine with the other bundles. Name a bundle in
+#         IOS_TEST_LAUNCH_BINARIES when that does not suit its tests:
+#         - tests that open audio devices: spawned, a second process that talks to the
+#           simulator's audio server is aborted by AudioToolbox on an RPC timeout;
+#         - timing tests, which are late when two other bundles load the cores.
 set -uo pipefail
 
 if [ "${1:-}" = "--one" ]; then
@@ -79,15 +84,41 @@ echo "simulator ready after $(($(date +%s) - BOOT_START)) s of waiting"
 
 FAILED=0
 
+launch_bundle() {
+    local app="$1"
+    local name bundle_id
+    name=$(basename "$app" .app)
+    echo ""
+    echo "=== $name ==="
+    bundle_id=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist" 2> /dev/null || echo "com.tanh.$name")
+    xcrun simctl terminate "$UDID" "$bundle_id" 2> /dev/null || true
+    xcrun simctl install "$UDID" "$app"
+    xcrun simctl launch --console-pty "$UDID" "$bundle_id" 2>&1 | tee "/tmp/$name.txt" || true
+    if ! grep -q "\[  PASSED  \]" "/tmp/$name.txt"; then
+        echo "::error::$name failed"
+        FAILED=1
+    fi
+}
+
 if [ "$MODE" = "spawn" ]; then
-    LOG_DIR=$(mktemp -d)
-    echo "spawn mode: ${#APPS[@]} bundles, $JOBS at once"
-    TOTAL_START=$(date +%s)
+    # The bundles that are launched all the same leave the spawned set.
+    SPAWNED=()
+    LAUNCHED=()
     for app in "${APPS[@]}"; do
+        NAME=$(basename "$app" .app)
+        case " ${IOS_TEST_LAUNCH_BINARIES:-} " in
+            *" $NAME "*) LAUNCHED+=("$app") ;;
+            *) SPAWNED+=("$app") ;;
+        esac
+    done
+    LOG_DIR=$(mktemp -d)
+    echo "spawn mode: ${#SPAWNED[@]} bundles, $JOBS at once; ${#LAUNCHED[@]} launched afterwards"
+    TOTAL_START=$(date +%s)
+    for app in ${SPAWNED[@]+"${SPAWNED[@]}"}; do
         # Absolute: simctl spawn resolves the path on the host.
         printf '%s\0' "$(cd "$app" && pwd)"
     done | xargs -0 -n 1 -P "$JOBS" bash "$0" --one "$UDID" "$LOG_DIR" || true
-    for app in "${APPS[@]}"; do
+    for app in ${SPAWNED[@]+"${SPAWNED[@]}"}; do
         NAME=$(basename "$app" .app)
         if [ ! -f "$LOG_DIR/$NAME.result" ]; then
             echo "::error::$NAME did not run"
@@ -106,21 +137,11 @@ if [ "$MODE" = "spawn" ]; then
             echo "$NAME: $(grep -E "^\[  PASSED  \]" "$LOG_DIR/$NAME.txt" | head -n 1) in ${SECONDS_TAKEN} s"
         fi
     done
+    echo "spawned bundles: $(($(date +%s) - TOTAL_START)) s"
+    for app in ${LAUNCHED[@]+"${LAUNCHED[@]}"}; do launch_bundle "$app"; done
     echo "all bundles: $(($(date +%s) - TOTAL_START)) s"
 else
-    for app in "${APPS[@]}"; do
-        NAME=$(basename "$app" .app)
-        echo ""
-        echo "=== $NAME ==="
-        BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist" 2> /dev/null || echo "com.tanh.$NAME")
-        xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2> /dev/null || true
-        xcrun simctl install "$UDID" "$app"
-        xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" 2>&1 | tee "/tmp/$NAME.txt" || true
-        if ! grep -q "\[  PASSED  \]" "/tmp/$NAME.txt"; then
-            echo "FAILED: $NAME"
-            FAILED=1
-        fi
-    done
+    for app in "${APPS[@]}"; do launch_bundle "$app"; done
 fi
 
 if [ "$FAILED" -ne 0 ]; then

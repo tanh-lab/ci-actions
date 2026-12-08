@@ -31,7 +31,7 @@ description: "The step of a required 'result' job: pass when every needed job su
 inputs:
   NEEDS:
     required: true
-    description: "The needs context: ${{ toJSON(needs) }}"
+    description: "The needs context as JSON (toJSON(needs) in the calling job)."
   TOLERATE_UNSTARTED_LABELS:
     required: false
     default: ""

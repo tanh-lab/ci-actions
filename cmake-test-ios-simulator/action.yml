@@ -21,6 +21,10 @@ inputs:
     required: false
     default: "launch"
     description: "'launch' (the default): simctl install + launch per bundle, serial. 'spawn': simctl spawn of the bundle's executable, JOBS at once."
+  LAUNCH_BINARIES:
+    required: false
+    default: ""
+    description: "Spawn mode: space-separated bundle names that run in launch mode all the same, alone and one after the other, after the spawned bundles. For tests that open audio devices (a spawned process that talks to the simulator's audio server can be aborted on an RPC timeout) and for timing tests that must not share the cores with other bundles."
   JOBS:
     required: false
     default: "auto"
@@ -36,6 +40,7 @@ runs:
         IOS_TEST_MODE: ${{ inputs.MODE }}
         IOS_TEST_JOBS: ${{ inputs.JOBS }}
         IOS_TEST_BINARIES: ${{ inputs.TEST_BINARIES }}
+        IOS_TEST_LAUNCH_BINARIES: ${{ inputs.LAUNCH_BINARIES }}
       run: |
         set -euo pipefail
 

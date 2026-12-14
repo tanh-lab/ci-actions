@@ -6,7 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
-## [Unreleased]
+## [0.4.3] - 2026-12-14
+
+### Fixed
+
+- `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`:
+  every internal action ref points at `v0.4.3`. 0.4.1 and 0.4.2 left them at
+  `v0.4.0` (`cmake-test` at `v0.3.15`), so the `result` job of `build-test.yml`
+  ran `aggregate-result` without the retry of 0.4.2. The other actions these
+  workflows call are unchanged since the refs they had.
 
 ### Changed
 

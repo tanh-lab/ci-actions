@@ -111,7 +111,7 @@ jobs:
           enableCrossOsArchive: true
       - name: setup build tools
         if: ${{ !matrix.wasm }}
-        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.4.3
+        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.4.4
       - name: MSVC environment
         if: matrix.vcvars
         uses: ilammy/msvc-dev-cmd@v1
@@ -119,7 +119,7 @@ jobs:
           arch: ${{ matrix.vcvars }}
       - name: Android NDK
         if: matrix.ndk
-        uses: tanh-lab/ci-actions/android-ndk@v0.4.3
+        uses: tanh-lab/ci-actions/android-ndk@v0.4.4
         with:
           VERSION: ${{ matrix.ndk }}
       # Through the environment: the command is the caller's text, not part of this script.
@@ -131,7 +131,7 @@ jobs:
         run: bash -c "$SETUP"
       - name: build
         if: ${{ !matrix.wasm }}
-        uses: tanh-lab/ci-actions/cmake-build@v0.4.3
+        uses: tanh-lab/ci-actions/cmake-build@v0.4.4
         with:
           PRESET: ${{ matrix.preset }}
           CMAKE_BUILD_ARGS: ${{ matrix.args }}
@@ -139,13 +139,13 @@ jobs:
           CACHE_SAVE: ${{ inputs.cache_save }}
       - name: build (wasm)
         if: matrix.wasm && !matrix.emsdk
-        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.3
+        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.4
         with:
           PRESET: ${{ matrix.preset }}
           CACHE_SAVE: ${{ inputs.cache_save }}
       - name: build (wasm, another Emscripten)
         if: matrix.wasm && matrix.emsdk
-        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.3
+        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.4
         with:
           PRESET: ${{ matrix.preset }}
           EMSDK_VERSION: ${{ matrix.emsdk }}

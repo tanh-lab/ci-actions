@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
-## [Unreleased]
+## [0.4.4] - 2026-12-14
 
 ### Added
 
@@ -42,6 +42,8 @@ change here updates the consumers in the same motion.
   exported as `ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT`, as its output description
   promised. `nttld/setup-ndk` only puts it on `PATH`, so these went on naming the
   image's default NDK.
+- `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`,
+  `cmake-build-wasm`: every internal action ref points at `v0.4.4`.
 
 ## [0.4.3] - 2026-12-14
 

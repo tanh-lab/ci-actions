@@ -47,7 +47,9 @@ runs:
             exit 1
           fi
           echo "deb http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME}-${{ inputs.CLANG_VERSION }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
+          # Tolerates an image source nothing here installs from (packages.microsoft.com
+          # answering 403); apt.llvm.org and the Ubuntu archive must update.
+          bash "${{ github.action_path }}/apt-update.sh"
           sudo apt-get install -y ninja-build libsystemd-dev libcurl4-openssl-dev clang-${{ inputs.CLANG_VERSION }} clang-tidy-${{ inputs.CLANG_VERSION }} clang-format-${{ inputs.CLANG_VERSION }}
 
           # Force symlinks so 'clang', 'clang++', etc. point to the installed version

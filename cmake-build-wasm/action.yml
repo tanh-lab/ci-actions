@@ -37,7 +37,7 @@ runs:
     - name: install ninja
       if: runner.os == 'Linux'
       shell: bash
-      run: command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+      run: command -v ninja >/dev/null || { bash "${{ github.action_path }}/../setup-cpp-build-tools/apt-update.sh" && sudo apt-get install -y ninja-build; }
 
     - name: setup emsdk
       uses: mymindstorm/setup-emsdk@v14

@@ -42,6 +42,16 @@ change here updates the consumers in the same motion.
   exported as `ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT`, as its output description
   promised. `nttld/setup-ndk` only puts it on `PATH`, so these went on naming the
   image's default NDK.
+- `setup-cpp-build-tools`: `apt-get update` no longer fails the job on a source of
+  the runner image that nothing here installs from. anira's
+  `Linux-x86_64-tflite-shared` leg died in it with exit 100 on 2026-12-14
+  (`packages.microsoft.com ... InRelease 403 Forbidden`, "is no longer signed"),
+  the same leg passing on the same commit in another run. The update
+  (`setup-cpp-build-tools/apt-update.sh`) is retried twice, then the job goes on
+  with a warning when every error names another source; an error of apt.llvm.org
+  or of the Ubuntu archive still fails. `cmake-build-wasm` updates through the same
+  script when it has to install Ninja, and `coverage.yml` drops its second
+  `apt-get update` (the setup's covers apt.llvm.org).
 - `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`,
   `cmake-build-wasm`: every internal action ref points at `v0.4.4`.
 

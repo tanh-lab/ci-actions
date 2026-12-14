@@ -49,7 +49,7 @@ on:
 jobs:
   plan:
     name: plan (build_test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.tier.outputs.matrix }}
     steps:
@@ -140,7 +140,7 @@ jobs:
     name: build_test result
     needs: [plan, build_test]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: aggregate
         uses: tanh-lab/ci-actions/aggregate-result@v0.4.0

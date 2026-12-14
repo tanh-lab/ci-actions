@@ -7,7 +7,7 @@ description: "The step of a required 'result' job: pass when every needed job su
 #     name: build_test result
 #     needs: [build_test]
 #     if: always()
-#     runs-on: ubuntu-latest
+#     runs-on: ubuntu-24.04
 #     permissions:
 #       actions: read
 #       checks: read

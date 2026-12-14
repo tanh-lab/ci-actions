@@ -64,7 +64,7 @@ on:
 jobs:
   plan:
     name: plan (sanitizers)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.read.outputs.matrix }}
     steps:

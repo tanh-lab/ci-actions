@@ -10,21 +10,40 @@ name: warm-caches
 # configuration, saved as one cache entry, and saved ONLY here (cmake-build's
 # CACHE_SAVE: auto saves on a push to the default branch). A configuration that has
 # no row here compiles cold in every pull request and merge group, so list every
-# preset those build: desktop, sanitizers, mobile.
+# preset those build: desktop, sanitizers, mobile, wasm.
 #
-# warm_matrix rows: { name, os, preset, args?, vcvars?, ndk? }
+# A row warms the entry of the jobs that build the same preset with the same
+# CMAKE_BUILD_ARGS (byte for byte) on the same runner OS and architecture: the
+# entry's key is made of exactly these (see cmake-build).
+#
+# warm_matrix rows: { name, os, preset, args?, vcvars?, ndk?, targets?, setup?,
+#                     wasm?, emsdk? }
 #   name    -> also selects the tool setup (setup-cpp-build-tools goes by the
 #              Linux/macOS/Windows/iOS/Android prefix, else by the runner OS)
 #   ndk     -> Android NDK for the android-ndk action (e.g. "r27b": the runner's
 #              own 27.x when it has one, else that download). The job that later
 #              restores this cache must set its NDK up the same way.
+#   targets -> cmake-build's TARGETS: build only these, as the job does that the
+#              row warms (the entry keeps what the build used, so it stays small)
+#   setup   -> a bash command run before the build, e.g. the caller's script that
+#              installs the system packages its configure needs
+#   wasm    -> true builds through cmake-build-wasm (the Emscripten preset of a
+#              cmake-build-wasm job), with its default Emscripten unless `emsdk`
+#              names another; setup-cpp-build-tools is skipped
 #
 # The calling job needs `permissions: { contents: read, actions: write }` for
 # cmake-build to delete the previous generation of each entry; without it the old
 # entries stay until the cache service evicts them.
 #
+# cache_save: cmake-build's CACHE_SAVE. 'auto' (the default) saves on a push to the
+# default branch only; a caller that also warms on a schedule or by hand passes
+# 'true' when the run is on its default branch (a scheduled run always is).
+#
 # fetch_command: run when the models cache key misses (e.g. `cmake -P
 # extras/fetch-models.cmake`); empty skips the seed job.
+#
+# Release rule: the action refs below are pinned to this repo's release tag —
+# bumping them is part of tagging (see CHANGELOG).
 
 on:
   workflow_call:
@@ -45,6 +64,10 @@ on:
       fetch_command:
         type: string
         default: ""
+      cache_save:
+        description: "cmake-build's CACHE_SAVE for every row: 'auto' saves on a push to the default branch only, 'true' always (pass it for a scheduled or manual run on the default branch)"
+        type: string
+        default: "auto"
 
 jobs:
   seed_models_cache:
@@ -87,7 +110,8 @@ jobs:
           key: ${{ inputs.models_cache_prefix }}-${{ hashFiles(inputs.models_hash_glob) }}
           enableCrossOsArchive: true
       - name: setup build tools
-        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.4.3
+        if: ${{ !matrix.wasm }}
+        uses: tanh-lab/ci-actions/setup-cpp-build-tools@v0.4.4
       - name: MSVC environment
         if: matrix.vcvars
         uses: ilammy/msvc-dev-cmd@v1
@@ -95,11 +119,34 @@ jobs:
           arch: ${{ matrix.vcvars }}
       - name: Android NDK
         if: matrix.ndk
-        uses: tanh-lab/ci-actions/android-ndk@v0.4.3
+        uses: tanh-lab/ci-actions/android-ndk@v0.4.4
         with:
           VERSION: ${{ matrix.ndk }}
+      # Through the environment: the command is the caller's text, not part of this script.
+      - name: the row's setup
+        if: matrix.setup
+        shell: bash
+        env:
+          SETUP: ${{ matrix.setup }}
+        run: bash -c "$SETUP"
       - name: build
-        uses: tanh-lab/ci-actions/cmake-build@v0.4.3
+        if: ${{ !matrix.wasm }}
+        uses: tanh-lab/ci-actions/cmake-build@v0.4.4
         with:
           PRESET: ${{ matrix.preset }}
           CMAKE_BUILD_ARGS: ${{ matrix.args }}
+          TARGETS: ${{ matrix.targets }}
+          CACHE_SAVE: ${{ inputs.cache_save }}
+      - name: build (wasm)
+        if: matrix.wasm && !matrix.emsdk
+        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.4
+        with:
+          PRESET: ${{ matrix.preset }}
+          CACHE_SAVE: ${{ inputs.cache_save }}
+      - name: build (wasm, another Emscripten)
+        if: matrix.wasm && matrix.emsdk
+        uses: tanh-lab/ci-actions/cmake-build-wasm@v0.4.4
+        with:
+          PRESET: ${{ matrix.preset }}
+          EMSDK_VERSION: ${{ matrix.emsdk }}
+          CACHE_SAVE: ${{ inputs.cache_save }}

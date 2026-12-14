@@ -13,6 +13,9 @@ description: "Configure and build a CMake project (supports presets and manual m
 # What makes it hit: the launcher needs the Ninja or a Makefile generator (the Visual Studio
 # and Xcode generators ignore CMAKE_<LANG>_COMPILER_LAUNCHER), and no command line may carry
 # something that changes with every commit (a `git describe` string in a -D).
+#
+# Under Emscripten (LAUNCHER: emscripten, which cmake-build-wasm passes) ccache wraps the
+# clang that emcc calls (EM_COMPILER_WRAPPER), not emcc itself.
 
 inputs:
   PRESET:
@@ -43,6 +46,10 @@ inputs:
     required: false
     default: ""
     description: "Appended to the cache key. Needed only when two jobs build the same preset on the same runner OS and architecture with different compilers or environments."
+  LAUNCHER:
+    required: false
+    default: "cmake"
+    description: "How ccache reaches the compiler. 'cmake' (the default): CMAKE_<LANG>_COMPILER_LAUNCHER on the configure line. 'emscripten': EM_COMPILER_WRAPPER for the configure and the build, so that emcc runs its clang through ccache (cmake-build-wasm passes it)."
   CCACHE_VERSION:
     required: false
     default: "4.14.3"
@@ -122,11 +129,17 @@ runs:
     # e.g. anira greps for its backend auto-disable warnings.
     - name: cmake configure
       shell: bash
+      env:
+        LAUNCHER_INPUT: ${{ inputs.LAUNCHER }}
       run: |
         LAUNCHER=""
         if [ "${{ steps.ccache.outputs.available }}" = "true" ]; then
-          # OBJC/OBJCXX are read only by projects that enable those languages.
-          LAUNCHER="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache"
+          if [ "$LAUNCHER_INPUT" = "emscripten" ]; then
+            export EM_COMPILER_WRAPPER=ccache
+          else
+            # OBJC/OBJCXX are read only by projects that enable those languages.
+            LAUNCHER="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache"
+          fi
         fi
         if [ -n "${{ inputs.PRESET }}" ]; then
           # Preset mode
@@ -150,7 +163,11 @@ runs:
         # Not named CMAKE_BUILD_PARALLEL_LEVEL on purpose: cmake reads that
         # variable itself, and it would choke on the literal 'auto'.
         PARALLEL_INPUT: ${{ inputs.CMAKE_BUILD_PARALLEL_LEVEL }}
+        LAUNCHER_INPUT: ${{ inputs.LAUNCHER }}
       run: |
+        if [ "${{ steps.ccache.outputs.available }}" = "true" ] && [ "$LAUNCHER_INPUT" = "emscripten" ]; then
+          export EM_COMPILER_WRAPPER=ccache
+        fi
         # Build parallelism follows the runner rather than a fixed number, for
         # the same reason as the test job count: a pinned integer caps a large
         # runner and oversubscribes a small one.
@@ -200,8 +217,10 @@ runs:
         misses = int(stats.get('cache_miss', 0))
         total = hits + misses
         pct = (100 * hits // total) if total else 0
+        size = int(stats.get('cache_size_kibibyte', 0)) // 1024
+        files = int(stats.get('files_in_cache', 0))
         restored = os.environ.get('RESTORED_KEY') or 'nothing (cold)'
-        print(f'ccache: {pct}% hits ({hits}/{total} cacheable compiles), restored {restored}')
+        print(f'ccache: {pct}% hits ({hits}/{total} cacheable compiles), cache {size} MiB in {files} files, restored {restored}')
         " | tee -a "$GITHUB_STEP_SUMMARY" || echo "ccache: no stats"
 
     # Only what this build used is saved, so the entry does not grow with every generation.

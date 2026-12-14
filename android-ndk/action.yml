@@ -45,3 +45,14 @@ runs:
       uses: nttld/setup-ndk@v1
       with:
         ndk-version: ${{ inputs.VERSION }}
+    # nttld/setup-ndk only puts the NDK on PATH and names it in its output: without this,
+    # ANDROID_NDK_HOME would still name the image's default NDK.
+    - name: point the environment at the downloaded NDK
+      if: steps.find.outputs.path == ''
+      shell: bash
+      env:
+        NDK: ${{ steps.download.outputs.ndk-path }}
+      run: |
+        echo "using the downloaded NDK: $NDK"
+        echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"

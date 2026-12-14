@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
+## [0.4.4] - 2026-12-14
+
+### Added
+
+- `warm-caches.yml`: rows take `targets` (cmake-build's `TARGETS`: a row builds
+  only what the job it warms builds, so the entry holds only that), `setup` (a
+  bash command run before the build, e.g. the caller's script that installs the
+  packages its configure needs) and `wasm` (build through `cmake-build-wasm`, with
+  its default Emscripten unless `emsdk` names another). New input `cache_save`
+  (default `auto`): `auto` saves only on a push to the default branch, as before,
+  so a scheduled or manual warm run saved nothing; a caller that warms that way
+  passes `true` for a run on its default branch.
+- `cmake-build`: `LAUNCHER`, how ccache reaches the compiler: `cmake` (the
+  default, `CMAKE_<LANG>_COMPILER_LAUNCHER` as before) or `emscripten`
+  (`EM_COMPILER_WRAPPER=ccache` for the configure and the build: emcc then runs
+  its own clang calls through ccache, the way Emscripten's own CI does).
+
+### Changed
+
+- `cmake-build-wasm` compiles through ccache: its configure and build are now
+  `cmake-build`'s (`LAUNCHER: emscripten`, the Emscripten version appended to the
+  cache key), so a wasm preset restores its entry from the default branch like a
+  native one; a `warm-caches` row with `wasm: true` saves it. New inputs `CACHE`
+  and `CACHE_SAVE`, as in `cmake-build`. The configure output also lands in
+  `configure.log`, and the build runs with `cmake-build`'s parallelism (the
+  runner's core count) instead of `-j`.
+- `cmake-build`: the run summary's cache line also gives the cache's size and
+  file count, so a warm job's log tells what its entry costs of the repository's
+  cache quota.
+
+### Fixed
+
+- `android-ndk`: an NDK it downloads (the image has none of the major version) is
+  exported as `ANDROID_NDK_HOME` and `ANDROID_NDK_ROOT`, as its output description
+  promised. `nttld/setup-ndk` only puts it on `PATH`, so these went on naming the
+  image's default NDK.
+- `setup-cpp-build-tools`: `apt-get update` no longer fails the job on a source of
+  the runner image that nothing here installs from. anira's
+  `Linux-x86_64-tflite-shared` leg died in it with exit 100 on 2026-12-14
+  (`packages.microsoft.com ... InRelease 403 Forbidden`, "is no longer signed"),
+  the same leg passing on the same commit in another run. The update
+  (`setup-cpp-build-tools/apt-update.sh`) is retried twice, then the job goes on
+  with a warning when every error names another source; an error of apt.llvm.org
+  or of the Ubuntu archive still fails. `cmake-build-wasm` updates through the same
+  script when it has to install Ninja, and `coverage.yml` drops its second
+  `apt-get update` (the setup's covers apt.llvm.org).
+- `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`,
+  `cmake-build-wasm`: every internal action ref points at `v0.4.4`.
+
 ## [0.4.3] - 2026-12-14
 
 ### Fixed

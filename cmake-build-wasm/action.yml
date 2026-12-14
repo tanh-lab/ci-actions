@@ -1,10 +1,18 @@
 name: cmake-build-wasm
-description: "Configure and build a CMake preset under a pinned Emscripten SDK"
+description: "Configure and build a CMake preset under a pinned Emscripten SDK, through ccache"
 
 # A composite, not a reusable workflow, on purpose: consumers append their own
 # steps to the same job (e.g. an npm package build over the emitted wasm), which
 # a called workflow's separate job could not see. The EMSDK_VERSION default is
 # the shared pin — bump it here so every tanh-lab repo moves together.
+#
+# The configure and the build are cmake-build's, with ccache around the clang that
+# emcc calls (LAUNCHER: emscripten), so the compiler cache works as it does for the
+# native builds: one cache entry per preset and Emscripten version, restored in every
+# job and saved only on the default branch (a warm-caches row with `wasm: true`).
+#
+# Release rule: the action ref below is pinned to this repo's release tag —
+# bumping it is part of tagging (see CHANGELOG).
 
 inputs:
   PRESET:
@@ -14,6 +22,14 @@ inputs:
     required: false
     default: "4.0.23"
     description: "Emscripten SDK version; the default is the shared tanh-lab pin"
+  CACHE:
+    required: false
+    default: "ccache"
+    description: "'ccache' (the default) compiles through ccache; 'none' compiles directly (see cmake-build)."
+  CACHE_SAVE:
+    required: false
+    default: "auto"
+    description: "'auto' (the default) saves the compiler cache on a push to the default branch only; 'true' always saves; 'false' never does (see cmake-build)."
 
 runs:
   using: "composite"
@@ -21,7 +37,7 @@ runs:
     - name: install ninja
       if: runner.os == 'Linux'
       shell: bash
-      run: command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+      run: command -v ninja >/dev/null || { bash "${{ github.action_path }}/../setup-cpp-build-tools/apt-update.sh" && sudo apt-get install -y ninja-build; }
 
     - name: setup emsdk
       uses: mymindstorm/setup-emsdk@v14
@@ -36,10 +52,12 @@ runs:
         test -n "$EMSDK"
         emcc --version
 
-    - name: configure
-      shell: bash
-      run: cmake --preset ${{ inputs.PRESET }}
-
-    - name: build
-      shell: bash
-      run: cmake --build --preset ${{ inputs.PRESET }} -j
+    # The Emscripten version is part of the cache key: another emsdk is another compiler.
+    - name: configure and build
+      uses: tanh-lab/ci-actions/cmake-build@v0.4.4
+      with:
+        PRESET: ${{ inputs.PRESET }}
+        LAUNCHER: emscripten
+        CACHE: ${{ inputs.CACHE }}
+        CACHE_SAVE: ${{ inputs.CACHE_SAVE }}
+        CACHE_KEY_SUFFIX: emsdk-${{ inputs.EMSDK_VERSION }}

@@ -99,6 +99,16 @@ Actions use `matrix.name` for platform detection:
 - `macOS-arm64`
 - `Windows-x86_64`
 
+## Runner images
+
+Every job of the reusable workflows runs on a pinned runner label
+(`ubuntu-24.04`), never on a `-latest` one, which GitHub moves to a new image
+without any change in the workflow. The build legs run on the caller's labels
+(`os` in the matrix rows, `runs_on`): pin those too, e.g. `macos-26`,
+`windows-2025-vs2026`, `windows-11-vs2026-arm`. The current labels and the images
+they name are listed in the
+[actions/runner-images README](https://github.com/actions/runner-images#available-images).
+
 ## Versioning
 
 Consumers pin a release tag (`uses: tanh-lab/ci-actions/<action>@v0.1.0`)

@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Consumers (tanh-lib, anira) pin a release tag instead of `@main`; a breaking
 change here updates the consumers in the same motion.
 
+## [0.4.3] - 2026-12-14
+
+### Fixed
+
+- `build-test.yml`, `build-sanitizer.yml`, `coverage.yml`, `warm-caches.yml`:
+  every internal action ref points at `v0.4.3`. 0.4.1 and 0.4.2 left them at
+  `v0.4.0` (`cmake-test` at `v0.3.15`), so the `result` job of `build-test.yml`
+  ran `aggregate-result` without the retry of 0.4.2. The other actions these
+  workflows call are unchanged since the refs they had.
+
+### Changed
+
+- `build-test.yml`, `build-sanitizer.yml`, `warm-caches.yml`: the helper jobs
+  (`plan`, `result`, `seed_models_cache`) run on `ubuntu-24.04` instead of
+  `ubuntu-latest`, like the `runs_on` defaults and `cancel-closed-pr-runs.yml`.
+  GitHub moves a `-latest` label to a new image without any change in the
+  workflow: `ubuntu-latest` is Ubuntu 26.04 now (no LLVM 20 on apt.llvm.org),
+  and `windows-latest` became the Windows Server 2025 image with Visual
+  Studio 2026, whose MSVC 14.52 STL refuses Clang < 22, which broke anira's
+  Windows clang leg in its merge queue on 2026-12-12. With pinned labels a
+  job's image changes only when this repository does. No job here runs a
+  `-latest` label any more. **Consumers:** the build legs run on the `os` of
+  your own matrix rows (and `runs_on`); pin those too.
+
 ## [0.4.2] - 2026-12-08
 
 ### Fixed
